@@ -1,58 +1,71 @@
 # server/server.py
 # ============================================================
-# CS-Python — TCP 服务器入口
-# 职责：监听端口、接受连接、把玩家交给 Room 管理
+# CS-Python — WebSocket-сервер для Render
+# Слушает $PORT (Render подставляет автоматически), отвечает на /healthz
 # ============================================================
 
-import socket
-import threading
-import sys
+import asyncio
 import os
+import sys
+import json
 
-# 允许从项目根目录导入 config
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import websockets
 import config
 from server.room import Room
 
 
-class GameServer:
-    """TCP 服务器：只负责接受连接，游戏逻辑全部委托给 Room"""
+# Render задаёт PORT через переменную окружения; локально — config.PORT
+PORT = int(os.environ.get("PORT", config.PORT))
 
-    def __init__(self, host: str, port: int):
-        self.host = host
-        self.port = port
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.room = Room()  # 唯一房间，2 人上限
 
-    def start(self):
-        self.sock.bind((self.host, self.port))
-        self.sock.listen(config.MAX_PLAYERS)
-        print(f"[SERVER] Listening on {self.host}:{self.port}")
-        print(f"[SERVER] Max players: {config.MAX_PLAYERS}")
+class WebSocketGameServer:
+    """WebSocket-обёртка вокруг Room: транспорт заменён, логика та же"""
 
-        while True:
-            conn, addr = self.sock.accept()
-            print(f"[SERVER] Connection from {addr}")
+    def __init__(self):
+        self.room = Room()
 
-            if self.room.is_full():
-                print(f"[SERVER] Room full, rejecting {addr}")
-                conn.sendall(b'{"type":"error","msg":"room_full"}\n')
-                conn.close()
-                continue
+    async def handle_healthz(self, path, request_headers):
+        """HTTP health check для Render: GET /healthz → 200 OK"""
+        if path == "/healthz":
+            return (
+                200,
+                [("Content-Type", "text/plain")],
+                b"ok",
+            )
+        # всё остальное — WebSocket upgrade
+        return None
 
-            # 把新连接交给 Room，由 Room 分配玩家 ID 并启动收发线程
-            self.room.add_player(conn, addr)
+    async def handler(self, websocket):
+        """Одно WebSocket-соединение = один игрок"""
+        addr = websocket.remote_address
 
-    def stop(self):
-        self.sock.close()
+        if self.room.is_full():
+            await websocket.send(json.dumps({"type": "error", "msg": "room_full"}) + "\n")
+            await websocket.close()
+            return
+
+        # Room.add_player 之前接受 socket，现在接受 WebSocket 对象
+        # 但 room.py 用的是 conn.makefile / conn.sendall — нужно адаптировать
+        # 简单做法：在 room 里用 websocket.send / async for 代替
+        # 这里先交给 Room 的异步方法（见下面 room.py 的改动）
+        await self.room.add_player_ws(websocket, addr)
+
+    async def run(self):
+        print(f"[SERVER] WebSocket listening on 0.0.0.0:{PORT}")
+        async with websockets.serve(
+            self.handler,
+            "0.0.0.0",
+            PORT,
+            process_request=self.handle_healthz,
+        ):
+            await asyncio.Future()  # 永远运行
 
 
 if __name__ == "__main__":
-    server = GameServer(config.HOST, config.PORT)
+    server = WebSocketGameServer()
     try:
-        server.start()
+        asyncio.run(server.run())
     except KeyboardInterrupt:
-        print("\n[SERVER] Shutting down...")
-        server.stop()
+        print("\n[SERVER] Остановка...")

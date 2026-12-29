@@ -1,7 +1,6 @@
 # server/server.py
 # ============================================================
 # CS-Python — WebSocket-сервер для Render
-# Слушает $PORT, отвечает на /healthz, запускает keep_alive
 # ============================================================
 
 import asyncio
@@ -13,17 +12,18 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from websockets.asyncio.server import serve
 from websockets.http11 import Response
+from websockets.datastructures import Headers
 
 import config
 from server.room import Room
 
 
-# Render задаёт PORT через переменную окружения; локально — config.PORT
+# Render задаёт PORT через переменную окружения (обычно 10000)
 PORT = int(os.environ.get("PORT", config.PORT))
 
 
 class WebSocketGameServer:
-    """WebSocket-обёртка вокруг Room: транспорт заменён, логика та же"""
+    """WebSocket-сервер: слушает $PORT, отвечает на /healthz, передаёт игроков в Room"""
 
     def __init__(self):
         self.room = Room()
@@ -34,10 +34,10 @@ class WebSocketGameServer:
             return Response(
                 status_code=200,
                 reason_phrase="OK",
-                headers=[("Content-Type", "text/plain")],
+                headers=Headers([("Content-Type", "text/plain")]),
                 body=b"ok",
             )
-        # всё остальное — WebSocket upgrade
+        # Для всех остальных путей — обычный WebSocket upgrade
         return None
 
     async def handler(self, websocket):
@@ -52,14 +52,13 @@ class WebSocketGameServer:
         await self.room.add_player_ws(websocket, addr)
 
     async def run(self):
-        print(f"[SERVER] WebSocket listening on 0.0.0.0:{PORT}")
+        print(f"[SERVER] WebSocket listening on 0.0.0.0:{PORT}", flush=True)
 
-        # Запуск keep_alive (если задан RENDER_EXTERNAL_URL)
         try:
             from server.keep_alive import ping
             asyncio.create_task(ping())
         except ImportError:
-            print("[SERVER] keep_alive не найден, пропускаем")
+            print("[SERVER] keep_alive не найден, пропускаем", flush=True)
 
         async with serve(
             self.handler,
@@ -67,7 +66,7 @@ class WebSocketGameServer:
             PORT,
             process_request=self.process_request,
         ):
-            await asyncio.Future()  # работать вечно
+            await asyncio.Future()
 
 
 if __name__ == "__main__":
@@ -75,4 +74,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(server.run())
     except KeyboardInterrupt:
-        print("\n[SERVER] Остановка...")
+        print("\n[SERVER] Остановка...", flush=True)

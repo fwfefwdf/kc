@@ -1,64 +1,97 @@
 # client/network_client.py
 # ============================================================
-# CS-Python — TCP 客户端
-# 职责：连接服务器、发送 JSON 行、接收状态并回调
+# CS-Python — WebSocket-клиент
+# Автоматически выбирает ws:// (локально) или wss:// (Render)
+# Автоматически переподключается при обрыве (Render рвёт через 5 мин)
 # ============================================================
 
-import socket
-import threading
 import json
 import sys
 import os
+import time
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import websocket  # websocket-client
 import config
 
 
 class NetworkClient:
-    """TCP 客户端：后台线程收消息，主线程发送输入"""
+    """WebSocket-клиент: фоновый поток принимает сообщения, основной отправляет ввод"""
 
     def __init__(self, host: str, port: int, on_message):
         """
-        host: 服务器地址（局域网用服务器 IP，本机用 127.0.0.1）
-        port: 端口，来自 config.PORT
-        on_message: 收到消息时的回调函数，签名为 (msg: dict) -> None
+        host: адрес сервера.
+              - локально: "127.0.0.1" или IP
+              - Render: "xxx.onrender.com" или "https://xxx.onrender.com"
+        port: порт (для Render игнорируется, используется 443)
+        on_message: функция-обработчик сообщений
         """
         self.host = host
         self.port = port
         self.on_message = on_message
-        self.sock = None
+        self.ws = None
         self.running = False
+        self.connected = False
         self.player_id = None
         self._recv_thread = None
+        self._reconnect_delay = 2.0
+
+    def _build_url(self) -> str:
+        """Определить схему и URL"""
+        host = self.host.strip()
+
+        # Если передали полный URL (https://... или wss://...)
+        if host.startswith("https://"):
+            return "wss://" + host[len("https://"):]
+        if host.startswith("http://"):
+            return "ws://" + host[len("http://"):]
+        if host.startswith("wss://") or host.startswith("ws://"):
+            return host
+
+        # Локальный адрес → ws://host:port
+        if host in ("127.0.0.1", "localhost"):
+            return f"ws://{host}:{self.port}"
+
+        # Внешний хост (Render) → wss://host (порт 443)
+        return f"wss://{host}"
 
     def connect(self) -> bool:
-        """连接服务器，成功返回 True"""
-        try:
-            self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.sock.connect((self.host, self.port))
-            self.running = True
+        """Подключиться к серверу. Возвращает True при успехе."""
+        url = self._build_url()
+        print(f"[CLIENT] Подключение к {url} ...")
 
-            # 启动接收线程
+        try:
+            self.ws = websocket.create_connection(
+                url,
+                timeout=15,          # Render может просыпаться 30–60 сек, но 15 хватит для handshake
+                enable_multithread=True,
+            )
+            self.running = True
+            self.connected = True
+            self._reconnect_delay = 2.0
+            print(f"[CLIENT] Подключено к {url}")
+
             self._recv_thread = threading.Thread(
                 target=self._recv_loop, daemon=True
             )
             self._recv_thread.start()
-            print(f"[CLIENT] Connected to {self.host}:{self.port}")
             return True
 
-        except (ConnectionRefusedError, socket.timeout, OSError) as e:
-            print(f"[CLIENT] Connection failed: {e}")
+        except Exception as e:
+            print(f"[CLIENT] Ошибка подключения: {e}")
             return False
 
     def _recv_loop(self):
-        """按行读取 JSON，调用回调"""
-        try:
-            with self.sock.makefile("r", encoding="utf-8") as reader:
-                for line in reader:
-                    if not self.running:
+        """Читает сообщения, при обрыве пытается переподключиться"""
+        while self.running:
+            try:
+                while self.running and self.ws:
+                    raw = self.ws.recv()
+                    if not raw:
                         break
-                    line = line.strip()
+                    line = raw.strip()
                     if not line:
                         continue
                     try:
@@ -66,47 +99,59 @@ class NetworkClient:
                     except json.JSONDecodeError:
                         continue
 
-                    # 记录服务器分配的 player_id
                     if msg.get("type") == "welcome":
                         self.player_id = msg.get("id")
-                        print(f"[CLIENT] Assigned player_id={self.player_id}")
+                        print(f"[CLIENT] Назначен player_id={self.player_id}")
 
-                    # 交给外部回调处理（game.py 会更新场景）
                     self.on_message(msg)
 
-        except (ConnectionResetError, OSError):
-            pass
-        finally:
-            self.running = False
-            print("[CLIENT] Disconnected")
+            except Exception as e:
+                print(f"[CLIENT] Соединение потеряно: {e}")
+
+            self.connected = False
+
+            if not self.running:
+                break
+
+            # Автоматическое переподключение
+            print(f"[CLIENT] Переподключение через {self._reconnect_delay} сек...")
+            time.sleep(self._reconnect_delay)
+            self._reconnect_delay = min(self._reconnect_delay * 2, 30.0)
+
+            url = self._build_url()
+            try:
+                self.ws = websocket.create_connection(
+                    url, timeout=15, enable_multithread=True
+                )
+                self.connected = True
+                self._reconnect_delay = 2.0
+                print(f"[CLIENT] Переподключено к {url}")
+            except Exception as e:
+                print(f"[CLIENT] Переподключение не удалось: {e}")
 
     def send(self, msg: dict):
-        """发送一条 JSON 消息（带换行符）"""
-        if not self.sock or not self.running:
+        """Отправить одно JSON-сообщение"""
+        if not self.ws or not self.connected:
             return
         try:
-            data = (json.dumps(msg) + "\n").encode("utf-8")
-            self.sock.sendall(data)
-        except OSError:
-            self.running = False
+            self.ws.send(json.dumps(msg))
+        except Exception:
+            self.connected = False
 
     def send_input(self, dx: float, dy: float, dt: float):
-        """发送移动输入"""
         self.send({"type": "input", "dx": dx, "dy": dy, "dt": dt})
 
     def send_shoot(self, target_id: int):
-        """发送射击意图（只报告目标，伤害由服务端计算）"""
         self.send({"type": "shoot", "target_id": target_id})
 
     def send_switch_weapon(self, weapon: str):
-        """发送切换武器"""
         self.send({"type": "switch_weapon", "weapon": weapon})
 
     def disconnect(self):
-        """主动断开连接"""
         self.running = False
-        if self.sock:
+        self.connected = False
+        if self.ws:
             try:
-                self.sock.close()
-            except OSError:
+                self.ws.close()
+            except Exception:
                 pass

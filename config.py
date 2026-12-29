@@ -37,9 +37,9 @@ WEAPON_STATS = {
     },
 }
 
-# ---------- 3D-модели (реальные файлы) ----------
+# ---------- 3D-модели ----------
 MODEL_MAP = "models/map/Labyrint-leicht.obj"
-MODEL_SOLDIERS = "models/characters/china-vietnam_border_war_soldiers.glb"
+MODEL_SOLDIER = "models/characters/ukrainian_soldier.glb"
 MODEL_WEAPON_AK47 = "models/weapons/ak47.glb"
 MODEL_WEAPON_KNIFE = "models/weapons/pistol.glb"  # файл называется pistol, но это нож
 

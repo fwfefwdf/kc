@@ -162,11 +162,11 @@ class Game:
             print(f"[GAME] Игра окончена, победитель: {msg.get('winner')}")
 
     def _spawn_remote_player(self, pid: int):
-        """Создать удалённого игрока"""
+        """Создать удалённого игрока (та же модель, что и у нас)"""
         if pid in self.remote_players:
             return
         entity = Entity(
-            model=config.MODEL_SOLDIERS,
+            model=config.MODEL_SOLDIER,
             scale=(1, 1, 1),
             collider="box",
         )

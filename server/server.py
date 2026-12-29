@@ -1,7 +1,7 @@
 # server/server.py
 # ============================================================
 # CS-Python — WebSocket-сервер для Render
-# Слушает $PORT (Render подставляет автоматически), отвечает на /healthz
+# Слушает $PORT, отвечает на /healthz, запускает keep_alive
 # ============================================================
 
 import asyncio
@@ -11,7 +11,9 @@ import json
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import websockets
+from websockets.asyncio.server import serve
+from websockets.http11 import Response
+
 import config
 from server.room import Room
 
@@ -26,13 +28,14 @@ class WebSocketGameServer:
     def __init__(self):
         self.room = Room()
 
-    async def handle_healthz(self, path, request_headers):
+    def process_request(self, connection, request):
         """HTTP health check для Render: GET /healthz → 200 OK"""
-        if path == "/healthz":
-            return (
-                200,
-                [("Content-Type", "text/plain")],
-                b"ok",
+        if request.path == "/healthz":
+            return Response(
+                status_code=200,
+                reason_phrase="OK",
+                headers=[("Content-Type", "text/plain")],
+                body=b"ok",
             )
         # всё остальное — WebSocket upgrade
         return None
@@ -42,25 +45,29 @@ class WebSocketGameServer:
         addr = websocket.remote_address
 
         if self.room.is_full():
-            await websocket.send(json.dumps({"type": "error", "msg": "room_full"}) + "\n")
+            await websocket.send(json.dumps({"type": "error", "msg": "room_full"}))
             await websocket.close()
             return
 
-        # Room.add_player 之前接受 socket，现在接受 WebSocket 对象
-        # 但 room.py 用的是 conn.makefile / conn.sendall — нужно адаптировать
-        # 简单做法：在 room 里用 websocket.send / async for 代替
-        # 这里先交给 Room 的异步方法（见下面 room.py 的改动）
         await self.room.add_player_ws(websocket, addr)
 
     async def run(self):
         print(f"[SERVER] WebSocket listening on 0.0.0.0:{PORT}")
-        async with websockets.serve(
+
+        # Запуск keep_alive (если задан RENDER_EXTERNAL_URL)
+        try:
+            from server.keep_alive import ping
+            asyncio.create_task(ping())
+        except ImportError:
+            print("[SERVER] keep_alive не найден, пропускаем")
+
+        async with serve(
             self.handler,
             "0.0.0.0",
             PORT,
-            process_request=self.handle_healthz,
+            process_request=self.process_request,
         ):
-            await asyncio.Future()  # 永远运行
+            await asyncio.Future()  # работать вечно
 
 
 if __name__ == "__main__":

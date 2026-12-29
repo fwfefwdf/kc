@@ -1,3 +1,7 @@
+# CS-Python — зависимости
+# Сервер на Render: websockets, aiohttp
+# Клиент Ursina: ursina, websocket-client
 ursina>=7.0.0
 websockets>=12.0
 aiohttp>=3.9.0
+websocket-client>=1.7.0

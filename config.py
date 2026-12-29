@@ -1,33 +1,32 @@
 # config.py
 # ============================================================
-# CS-Python — 全局配置
-# 所有模块都从这里导入常量，禁止硬编码
+# CS-Python — глобальная конфигурация
 # ============================================================
 
-# ---------- 网络 ----------
-HOST = "0.0.0.0"          # 服务器监听地址
-PORT = 8888               # TCP 端口（参考 Ursina-TCP-Deathmatch 的默认端口）[citation:5]
-BUFFER_SIZE = 4096        # socket 接收缓冲区
-MAX_PLAYERS = 2           # 你的需求：仅 2 人
+# ---------- Сеть ----------
+HOST = "0.0.0.0"
+PORT = 8888
+BUFFER_SIZE = 4096
+MAX_PLAYERS = 2
 
-# ---------- 玩家 ----------
-PLAYER_SPEED = 5.0        # 移动速度
-PLAYER_HEIGHT = 1.8       # 碰撞体高度
-PLAYER_RADIUS = 0.4       # 碰撞体半径
-PLAYER_MAX_HEALTH = 100   # 最大生命值
-RESPAWN_DELAY = 3.0       # 死亡后重生延迟（秒）
+# ---------- Игрок ----------
+PLAYER_SPEED = 5.0
+PLAYER_HEIGHT = 1.8
+PLAYER_RADIUS = 0.4
+PLAYER_MAX_HEALTH = 100
+RESPAWN_DELAY = 3.0
 
-# ---------- 武器 ----------
-WEAPON_PISTOL = "pistol"
+# ---------- Оружие ----------
+WEAPON_KNIFE = "knife"
 WEAPON_AK47 = "ak47"
 
 WEAPON_STATS = {
-    WEAPON_PISTOL: {
-        "damage": 25,
-        "fire_rate": 0.3,      # 射击间隔（秒）
-        "magazine": 12,
-        "reload_time": 1.5,
-        "range": 50.0,
+    WEAPON_KNIFE: {
+        "damage": 40,
+        "fire_rate": 0.5,
+        "magazine": 1,
+        "reload_time": 0.0,
+        "range": 3.0,
     },
     WEAPON_AK47: {
         "damage": 35,
@@ -38,12 +37,11 @@ WEAPON_STATS = {
     },
 }
 
-# ---------- 3D 模型路径（占位，模型文件后续你手动放入）----------
-MODEL_MAP = "models/map/dust2.glb"
-MODEL_CHARACTER_UKRAINIAN = "models/characters/ukrainian.glb"
-MODEL_CHARACTER_RUSSIAN = "models/characters/russian.glb"
-MODEL_WEAPON_PISTOL = "models/weapons/pistol.glb"
+# ---------- 3D-модели (реальные файлы) ----------
+MODEL_MAP = "models/map/Labyrint-leicht.obj"
+MODEL_SOLDIERS = "models/characters/china-vietnam_border_war_soldiers.glb"
 MODEL_WEAPON_AK47 = "models/weapons/ak47.glb"
+MODEL_WEAPON_KNIFE = "models/weapons/pistol.glb"  # файл называется pistol, но это нож
 
-# ---------- 游戏规则 ----------
-WIN_KILLS = 10            # 先达到 10 杀获胜（可调）
+# ---------- Правила игры ----------
+WIN_KILLS = 10
